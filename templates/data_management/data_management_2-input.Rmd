@@ -1,0 +1,240 @@
+---
+output:
+  md_document:
+    variant: markdown_github
+---
+
+```{r, knitr-options, echo = FALSE}
+# rmarkdown::render("data_management_2-input.Rmd")
+knitr::opts_chunk$set(
+  echo = TRUE,
+  collapse = TRUE,
+  comment = "#>",
+  fig.path = "README/",
+  cache = FALSE)
+```
+
+# Data collection
+
+The first task we'll discuss is loading data into R.
+
+
+## Reading data into R
+
+Your approach will depend on the format of the data. Below we give three
+examples of loading data in common formats, and then point to good solutions for
+other formats.
+
+
+### R dataset (Rdata/Rda)
+
+Like Stata, R has native data formats. The file extensions `.Rda` and `Rdata`
+indicate R's. (Less frequently, there is also `.Rds`.)
+
+The `load()` function can handle these formats. For example, we've included with
+these materials an `Rdata` file called `airquality.Rdata`.
+
+Example:
+
+```{r, echo = FALSE}
+# Create airquality.Rdata for use in the example
+data(airquality, package = "datasets")
+save(airquality, file = "airquality.Rdata")
+# Clear the workspace
+rm(list = ls())
+```
+
+```{r}
+# Read the file into R 
+load("airquality.Rdata")
+
+# View the objects in our environment
+ls()
+```
+
+Notes:
+
+  * `load()` reads files of `.Rda` and `.Rdata` format and places them in your
+environment.
+  * The example also used `ls()`: It shows the objects in our environment.
+
+Did trying to run the example code give you an error? We assumed that
+`airquality.Rdata` was in the current working directory, but perhaps this wasn't
+true.
+
+Troubleshooting:
+
+```{r, eval = FALSE}
+# Check the current working directory 
+getwd()
+# Output omitted
+
+# Show the files in the current working directory
+list.files()
+# Output omitted
+```
+
+You can change the working directory with `setwd()`.
+
+For example, we could make it a directory `r-resources` in the user's home:
+
+```{r, eval = FALSE}
+# Set the current working directory
+setwd("~/r-resources")
+```
+
+### Stata dataset (dta)
+
+If you need to transfer data from Stata to R, the `read_dta()` function is a
+good choice.
+
+Warning: unlike `load()`, which will always be available to you when using R,
+`read_dta()` is in the tidyverse's haven package. The example below will run
+successfully after you:
+
+1. Call `install.packages("tidyverse")` (once) to install the tidyverse packages 
+2. Call `library("haven")` to make them available (once per session).
+
+```{r, echo = FALSE}
+# Create airquality.dta for use in the example
+data(airquality, package = "datasets")
+# Fix a Stata-invalid column name
+airquality = dplyr::rename(airquality, Solar_R = Solar.R)
+haven::write_dta(airquality, "airquality.dta")
+```
+
+Example:
+
+```{r}
+library(haven)
+airquality_stata <- read_dta("airquality.dta")
+head(airquality_stata)
+```
+
+Summary:
+
+  * Whereas `load()` puts saved objects in our environment, `read_dta` returns the
+tabular dataset from Stata.
+  * We used R's assignment operator `<-` to assign the return value of `read_dta()` to an object that we decided to call
+`airquality_stata`.
+  * Then we looked at the initial rows of the table with `head()`.
+
+
+### Comma-separated (csv)
+
+Unprocessed tabular data is often in comma-separated (csv) format. A good
+function for reading it is `read_csv()`, which is in the tidyverse's readr
+package.
+
+```{r, echo = FALSE}
+# Create airquality.dta for use in the example
+data(airquality, package = "datasets")
+readr::write_csv(airquality, "airquality.csv")
+```
+
+Example:
+
+```{r}
+library(readr)
+airquality_csv <- read_csv("airquality.csv")
+head(airquality_csv)
+```
+
+Notes:
+
+  * The precise format of CSV files varies. In the future, you may need to use
+    additional arguments to `read_csv()` For example, to ignore the first row in
+    a CSV file, we could use argument `skip = 1`. See `help("read_csv", package
+    = "readr")`. 
+  * `read_csv()` sent some output to the console relating to the type of data in
+    each column in `airquality.csv`. We'll return to the subject of data types
+    later.
+
+### Other formats
+
+To read data that arrives in some other format we haven't discussed, these
+functions may be useful.
+
+Format                    | Function       | Package  |
+:-------------------------|:---------------|:---------|
+Whitespace-separated text | `read_table()` | readr    |
+Tab-separated (TSV) text  | `read_tsv()`   | readr    |
+Fixed-width text          | `read_fwf()`   | readr    |
+Excel spreadsheet         | `read_excel()` | readxl   |
+SAS archive               | `read_sas()`   | haven    |
+SPSS archive              | `read_spss()`  | haven    |
+
+## Objects
+
+You've just read data from a series of files into memory. This made each dataset
+exist as an *object*. We created these objects by assigning the results of
+function calls like `read_csv()` to *variables* like `csv_data` using R's
+assignment operator, `<-`.
+ 
+A variable in R is a bit like a global or local macro in Stata: both are
+references to some value. In R, a variable can refer to a relatively simple
+object like a string of text or an object with more complex structure like
+tabular data in which values appear in rows and colums.
+
+We've already used one class of object that's essential in R, the data.frame.
+When we read data from the disk the functions we used (which are themselves
+objects!) returned data.frames. But if you didn't know that, you could use the
+`class()` function to find out.
+
+```{r}
+class(airquality)
+```
+
+## The data.frame
+
+The data.frame object is central to working with data in R. In this section,
+we'll examine its features and demonstrate functions for working with it.
+
+A data.frame represents data in a table of rows and columns. Each column has a
+name, and these columns are often referred to as variables. In this way, the
+data.frame closely replicates how data appears in Stata.
+
+```{r}
+head(airquality)
+```
+
+`head()` and `tail()` reveal the initial and final rows of a data.frame,
+respectively. The output from `head()` shows us that the `airquality` object has
+six variables named `Ozone`, `Solar.R`, ..., `Day`. The numbers on the left-hand
+side of the output are a row index, not a variable.
+
+How big is the `airquality` data? We can get its dimensions with `dim()`.
+
+```{r}
+dim(airquality)
+```
+
+`airquality` has 153 rows and 6 columns.
+
+When there are many more variables in a data.frame than six, it may be desirable
+to show the column names alone, without any data. The `names()` function does
+this.
+
+```{r}
+names(airquality)
+```
+
+Similarly, the output from `head()` can become unwieldy when there are many
+columns in a data.frame. Several other functions give a more compact view.
+
+```{r}
+# str puts the names of columns in rows and shows the first 10 values of each
+str(airquality)
+
+# dplyr's glimpse is a lot like str, but it shows as much data as it can without
+# line wrapping
+library(dplyr)
+glimpse(airquality)
+```
+
+Finally, for more details on the values in each column, there's `summary()`:
+
+```{r}
+summary(airquality)
+```
+

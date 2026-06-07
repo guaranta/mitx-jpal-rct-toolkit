@@ -1,0 +1,70 @@
+---
+output:
+  md_document:
+    variant: markdown_github
+---
+
+```{r, knitr-options, echo = FALSE}
+# rmarkdown::render("data_management_1-overview.Rmd")
+knitr::opts_chunk$set(
+  echo = TRUE,
+  collapse = TRUE,
+  comment = "#>",
+  fig.path = "README/",
+  cache = FALSE)
+```
+
+# Overview
+
+R is flexible and extensible. As a result there are many ways to approach the
+tasks these materials address. By necessity we've choosen only one in each case
+as a starting point.
+
+The example code should be clear, idiomatic, and safe, but unoptimized. Writing
+code that runs as quickly as possible is beyond the scope of these materials.
+
+
+## Getting help
+
+R's built-in documentation can be accessed in several ways. If you know the name
+of the function you need help with, you can use `?` or `help()`. For example:
+`?library`; `help("library")`. For interactive help in your browser, use
+`help.start()`. Finally, to search the documentation for a topic, you can use
+`??`, as in `??library`.
+
+[StackOverflow](https://stackoverflow.com/questions/tagged/r) is a good place to
+look for further assistance
+
+For further reading, we recommend Hadley Wickham's [R for Data
+Science](http://r4ds.had.co.nz/) and [Advanced R](http://adv-r.had.co.nz).
+
+
+## Preliminaries
+
+Let's install packages that will help you get started quickly. The function for
+this is `install.packages()`.
+
+```{r, eval = FALSE}
+install.packages("tidyverse")
+install.packages("dplyr")
+install.packages("reshape2")
+```
+
+After installation, make the functions in a package easily available with the
+`library()` function:
+
+```{r}
+library("tidyverse")
+library("dplyr")
+library("reshape2")
+```
+
+## Organization
+
+These materials are divided into two sections that correspond to stages of the
+research process:
+
+  1. Data input: How to read data into R.
+
+  2. Data analysis: An overview of common tasks.
+

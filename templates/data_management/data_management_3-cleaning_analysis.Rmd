@@ -1,0 +1,618 @@
+---
+output:
+  md_document:
+    variant: markdown_github
+---
+
+```{r, knitr-options, echo = FALSE}
+# rmarkdown::render("data_management_3-cleaning_analysis.Rmd")
+knitr::opts_chunk$set(
+  echo = TRUE,
+  collapse = TRUE,
+  comment = "#>",
+  fig.path = "README/",
+  cache = FALSE)
+```
+
+# Cleaning and analysis
+
+## Variable names
+
+Several considerations are often in tension when choosing names for variables:
+
+* Is the name descriptive enough for others (or your future self) to infer its
+  meaning?
+* Is the name concise enough for easy display?
+* Is the name consistent with other references to the variable, e.g., in the
+  survey questionnaire or other code? 
+
+Once you've decided on a naming scheme, dplyr's `rename()` function is a good
+way to rename variables from however they appear in the raw data.
+
+```{r}
+library(dplyr)
+data(mtcars)
+names(mtcars)
+
+mtcars <- mtcars %>%
+  rename(miles_per_gallon = mpg,
+         cylinders = cyl)
+  # nb the syntax is new name = old name
+names(mtcars)
+```
+
+
+## Data types 
+
+There are four types of data typically encountered in tabular data. Each column
+in a data.frame has a *class*: `character` for text; `numeric` and its
+subclass `integer` for numbers; and `logical` for booleans.
+
+Managing data types carefully will prevent mistakes. It's possible to store
+numeric data in a character column, as in `c("1", "2")`, or logical values as
+characters: `c("TRUE", "FALSE")`. Cleaning data often requires conversion from
+one type to another. Use the functions `as.numeric()`, `as.logical()`,
+`as.character`, and `type.convert()`.
+
+The `factor` class and its subclass `ordered` represent categorical and ordinal
+data, respectively. It's easy to mistake factor values for strings, but factors
+are more like integers with labels attached.
+
+```{r}
+color <- c("red", "blue", "green")
+color_factor <- as.factor(color)
+color_factor
+
+# note the lexical sort of levels
+levels(color_factor)
+
+as.integer(color_factor)
+```
+
+Recommended reading: <http://r4ds.had.co.nz/factors.html>.
+
+
+## Recoding
+
+When integers in raw data represent levels of a discrete variable (e.g.,
+education in `{1, 2, ..., 5}`), descriptive recoding will help improve
+readability and avoid human error. 
+
+A few examples of this opportunity appear in `dummy_main.dta`.
+
+```{r}
+library(haven)
+survey = read_dta('dummy_main.dta')
+glimpse(survey)
+```
+
+What does the `location_code` variable mean?
+
+```{r}
+table(survey$location_code)
+```
+
+Suppose we knew that `1`, `2`, `3`, and `4` corresponded with locations `North`,
+`East`, `South`, and `West`. How could we recode the numbers descriptively? One
+good way is with the `recode()` function in `dplyr`.
+
+```{r}
+survey$location_char <- recode(survey$location_code, "1" = "North", "2" =
+  "East", "3" = "South", "4" = "West")
+```
+Did our recoding have the intended effect?  Let's use a two-way frequency table to check. 
+
+```{r}
+with(survey, table(location_code, location_char))
+```
+
+We could also recode `location_code` as a factor. There are many pitfalls to
+avoid when working with factors, but an example of this approach is:
+
+```{r}
+location_labels = c("North", "East", "South", "West")
+survey$location_factor = factor(survey$location_code, levels = 1:4, labels =
+  location_labels)
+```
+
+Check the result:
+
+```{r}
+levels(survey$location_factor)
+table(survey$location_code, survey$location_factor, useNA = "ifany")
+```
+
+See for yourself what happens when you change the order of `levels` and
+`labels`, or omit observed levels.
+
+To convert a factor to character, use `as.character()`.
+
+Recommended reading: <http://r4ds.had.co.nz/factors.html>.
+
+
+## Missingness 
+
+You're likely to encounter two varieties of missingness when cleaning data in R.
+`NA`, for "not available," is the typical representation of missing values. It
+can appear among any of the data types we've discussed: the numeric vector `c(1,
+2, NA)` is valid, and so is the character vector `c("a", "b", NA)`.
+
+In numeric data, missingness leads to results that you might not expect. For
+example, `sum()` and other base functions typically return `NA` if any of their
+operands are `NA`: 
+
+```{r}
+numerics <- c(1, 2, NA)
+sum(numerics)
+sd(numerics)
+```
+
+If you need to ignore missing values instead, these functions offer an argument
+`na.rm` that defaults to `FALSE`. If `TRUE`, then:
+
+```{r}
+sum(1, NA, na.rm = TRUE)
+```
+
+But `table()` idiosyncratically ignores `NA` values by default:
+
+```{r}
+color <- c("red", "red", "blue", NA)
+table(color)
+
+# cf.
+table(color, useNA = "ifany")
+```
+
+You can test for `NA` values with `is.na`, which returns a logical vector:
+
+```{r}
+is.na(color)
+```
+
+Or more usefully for larger data, 
+
+```{r}
+sum(is.na(color))
+```
+
+When dealing with text, note that another representation of missingness is the
+zero-length string `""`. It can be located using R's logical operators:
+
+```{r}
+strings <- c("red", NA, "")
+
+# as seen earlier:
+is.na(strings)
+
+# "==" basically tests equality
+strings == ""
+
+# the pipe | is element-wise "or"
+is.na(strings) | strings == ""
+```
+
+It is probably safer to use `NA` instead of `""` to represent missingness in
+character vectors. Above all, be consistent.
+
+
+## Reshaping
+
+You may have noticed that the example dataset is in "wide" format, in the sense
+that observations of survey respondents are in rows, and variables are in
+columns. 
+
+```{r}
+survey = read_dta('dummy_main.dta')
+glimpse(survey)
+```
+
+Going from wide format to long format and back is straightforward through the
+reshape2 package.
+
+Reshaping data from wide to long is called *melting* and uses the function
+`melt()`. All that `melt()` needs to know is which column(s) in the dataframe
+are identifiers as opposed to variables, in this case, the variable `id`.
+
+```{r}
+library(reshape2)
+long <- melt(survey, id.var = "id")
+```
+
+The result of this operation will always be a dataframe with the identifier
+variables in rows and two additional columns, by default called `variable` and
+`value`. `variable` gives the names of the variables that were previously
+appeared in columns, while `value` gives their cell values.
+
+```{r}
+head(long)
+table(long$variable)
+```
+
+Reshaping data from long format to wide format is called *casting* and uses the
+function `dcast()`. It uses R's formula syntax. The variables on the left-hand
+side of the tilde `~` will remain in rows and those on its right side will be
+moved to columns. 
+
+How can we reverse the `melt` operation? It'll be useful to know that `...` is
+shorthand for all columns except those named elsewhere in the formula. The
+syntax is `id ~ ...`, because `id` is our sole identifier and the other
+variables should be in columns.
+
+```{r}
+wide <- dcast(long, id ~ ...)
+glimpse(wide)
+```
+
+Recommended reading: [Tidy data - tidyr](http://tidyr.tidyverse.org/articles/tidy-data.html).
+
+Quick reference: [Data Transformation Cheat Sheet](https://github.com/rstudio/cheatsheets/raw/master/source/pdfs/data-transformation-cheatsheet.pdf).
+
+
+### Pitfalls
+
+A first pitfall: Can you see any difference between the original `survey` data
+and the `wide` data we melted and recast? The output from `glimpse()` indicates
+that the column types have changed.
+
+When we melted `survey` into `long`, each variable's values were in a single
+column called `value`. Some of the column data in `survey` were numeric; others
+date-times; others strings. But a dataframe column can have only a single type,
+so `melt()` coerced the cell values as necessary to a type that could preserve
+as much data as possible, in this case `character`.
+
+Such type coercions are often silent in R. This is both a convenience and a
+potential headache. Knowing when coercion might happen will help avoid mistakes.
+What output should you expect from the following lines?
+ 
+```{r}
+# implicit coercion
+ifelse(3, "3 is TRUE", "3 is FALSE")
+
+x <- factor(2:4, labels  = c("low", "med", "high"))
+# explict coercion
+print(as.numeric(x))
+print(as.character(x))
+```
+
+Explanation: 1) positive numbers are evaluated as `TRUE` and others `FALSE`; 2)
+numeric coercion of a factor gives its integer levels, notwithstanding whatever
+data were used to create it; and 3) the character representation of a factor is
+its labels.
+
+A second pitfall: In the call to `dcast()` we `id` on the left-hand side of the
+formula as our row identifier. `id` uniquely identified rows in the
+original`survey` data, with the result that in the `long` data no value of the
+`variable` column appeared more than once for a given `id`. Let's see what would
+happen if this weren't true -- if our identifier didn't uniquely identify rows.
+
+```{r, warning = FALSE}
+multi_id_long <- melt(survey, id.vars = c("id", "surveyor_id"))
+head(multi_id_long)
+```
+
+In this long table, `id` remains a unique identifier; `id` and `surveyor_id` are
+together a unique identifier, but `surveyor_id` is clearly not.
+
+```{r, warning = FALSE}
+wide_attempt <- dcast(multi_id_long, surveyor_id ~ ...)
+```
+
+Before examining the result, can you predict many rows the result will have? How
+many columns?
+
+```{r}
+dim(wide_attempt)
+```
+
+There are as many rows as there are unique `suveyor_id` values. All other
+variables appear in columns, as specified by the `dcast()` formula. But there
+are thousands of such columns, created from the observed combinations of `id`
+and `variable`.
+
+```{r}
+# Pairs of `id` and `variable` values are concatenated in column names with `_`
+head(names(wide_attempt))
+
+# We could verify that each prefix is an observed value of `id`
+head(sort(unique(survey$id)))
+```
+
+Now consider a third scenario, in which the long data contained were more than
+one observation of an `id`-`variable` pair. This doesn't occur in the data we
+melted, but can often appear when wrangling data to a desired shape. We can
+induce it by appending the first row of the `long` data to the bottom of `long`.
+(We'll look more closely at appends and other combinations of tables below.)
+
+```{r}
+dupe_var_long <- bind_rows(long, long[1, ])
+head(dupe_var_long, 1)
+tail(dupe_var_long, 1)
+```
+
+What will happen if we recast this table as before?
+
+```{r}
+dupe_wide <- dcast(dupe_var_long, id ~ ...)
+glimpse(dupe_wide)
+```
+
+When the identifiers on the left-hand side of the formula are non-unique,
+`dcast()` aggregates over them using the function specified by argument
+`fun.aggrgate`, or if missing using `length()`. For all the `id` values except
+for the one we duplicated, the value of `length()` for the vector of values of
+`variable` is `1`; for the `id`-`variable` pair we duplicated, it will be `2`.
+
+```{r}
+filter(dupe_wide, id == 1073)
+```
+
+Can you imagine another scenario in which this behavior would be desirable?
+What over functions might you give as `fun.aggregate`?
+
+
+## Combining 
+
+A merge is an operation that combines two tables that share one or more unique
+identifiers. Merging is also referred to as joining. `dplyr` provides a set of
+functions for easily merging tables. 
+
+Suppose we have two tables `a` and `b`, in which column `id` gives a unique
+identifier. We'll examine working with non-unique identifiers later.
+
+```{r}
+library(dplyr)
+a <- data.frame(id = 1:3, value = rnorm(3))
+b <- data.frame(id = 2:4, value = rnorm(3))
+a
+b
+```
+
+
+### Inner joins
+
+We might want to combine the values in `a` and `b`, keeping from each table only
+the observations identified by `id` that appear in *both* `a` and `b`. This is
+an "inner join of `a` and `b`".
+
+```{r}
+inner_join(a, b, by = "id")
+```
+
+If you think about the tables as sets of rows, then the result of an inner join
+is the intersection of `a` and `b`.
+
+Notice that by default, dplyr's `_join` functions append `.x` to the column(s)
+from its first argument and `.y` to those from its second argument.
+
+
+### Full outer joins
+
+Or we might want the observations that appear in *either* `a` and `b`. This is a
+"full outer join of `a` and `b`."
+
+```{r}
+full_join(a, b, by = "id")
+```
+
+
+### Left and right outer joins
+
+Suppose we want all the values in one table, along with any values associated
+with the same observations in the other table. All the observations in `a` and
+matching values in `b` is called a "left outer join of `a` and `b`". 
+
+```{r}
+left_join(a, b, by = "id")
+```
+
+Considered as a set operation, the result is the `a` union `b`.
+
+Is a right outer join of `b` and `a` the same thing as a left outer join of `a`
+and `b`? Verify your answer.
+
+
+### Excluding joins
+
+The last two kinds of joins that we might want are quite different from those
+we've considered so far. First, suppose we'd like to keep all the observations
+in one table that *don't* appear in the other table. dplyr refers to this as an
+"anti join."
+
+```{r}
+anti_join(a, b, by = "id")
+```
+
+Unlike in the previous joins, the result doesn't include any values from `b`.
+
+The same is true for our last kind of join. We might want to keep all the
+observations in `a` that *do* appear in `b`. This is a semi join.
+
+```{r}
+semi_join(a, b, by = "id")
+```
+
+### Duplicates
+
+In this section, we've assumed that the identifier by which we join is unique in
+both tables. We usually *intend* to join on unique identifiers. What do you
+expect will happen if this isn't true? For example, the second table might look
+like this: 
+
+```{r}
+duplicated_b <- bind_rows(b, b)
+duplicated_b
+```
+
+Think about what behavior you expect when a `by` variable is non-unique. Then
+examine the results from the dplyr functions.
+
+```{r}
+# for example, in a left outer join:
+result <- left_join(a, duplicated_b, by = "id")
+```
+
+How can you verify programatically whether the identifier in `duplicated_b` is
+unique?
+
+
+### Appends
+
+What about other, simpler ways of combining tables? Suppose our tables have no
+observations in common; instead, they share columns.
+
+```{r}
+d <- data.frame(id = 1:2, value = rnorm(2))
+e <- data.frame(id = 3:4, value = rnorm(2))
+d
+e
+```
+
+We might reasonably want to stack the two tables vertically, binding the rows of
+`d` and `e`.
+
+```{r}
+bind_rows(a, b)
+```
+
+Would you ever want to bind the columns of two tables instead of their rows?
+
+```{r}
+f <- data.frame(id = 1:2, a = rnorm(2))
+g <- data.frame(b = rnorm(2))
+f
+g
+```
+
+We can contrive an example. If we had `f` and `g` and were somehow certain that
+`g` gave the same observations, in the same order, as `f`, we might want this
+result:
+
+```{r}
+bind_cols(f, g)
+```
+
+But it would be far safer to create the missing or implicit identifier in `g`,
+and then *join* the two tables.
+
+```{r}
+g$id <- 1:nrow(g)
+g
+inner_join(f, g, by = "id")
+```
+
+
+## Logging
+
+The best approach to combining R code and its results is often through [literate
+programming](https://en.wikipedia.org/wiki/Literate_programming), and in
+particular, R Markdown.
+
+You're already at least somewhat familiar with R Markdown because we used it to
+create this document: we created a `.Rnw` file containing both natural language
+and snippets of R code, and then used the rmarkdown package to weave the two
+together, generating a file that contained the natural language, code snippets,
+and the results of running the code.
+
+RStudio provides a [comprehensive guide](http://rmarkdown.rstudio.com/) to R
+Markdown, and the RSstudio software provides useful functionality for getting
+started with it.
+
+Quick reference: [R Markdown Cheat Sheet](http://www.rstudio.com/wp-content/uploads/2016/03/rmarkdown-cheatsheet-2.0.pdf)
+
+
+## Scripting
+
+Relatedly, the `source` function can make reproducible a project workflow that
+might require running several R scripts in a particular order. An R script that
+accomplishes this might look like the following:
+
+```{r, eval=FALSE}
+# [a file header containing author names, an overview of the project, etc.]
+
+# [an explanation of *why* we're about to run collect.R]
+source("check.R")
+
+# [...]
+source("clean.R")
+
+# [...]
+source("analyze.R")
+
+# [...]
+source("report.R")
+```
+
+Any of these files could use R Markdown to document intermediate or final
+results.
+
+Alternatively, if you prefer to work from the command line, you can run R
+scripts non-interactively (i.e., without user input) using the `Rscript`
+executable, which is useful in [shell
+scripting](https://en.wikipedia.org/wiki/Shell_script) and
+[makefiles](https://en.wikipedia.org/wiki/Makefile). The minimal syntax is
+simply:
+
+```{bash, eval=FALSE}
+Rscript script.R 
+```
+
+Documentation: [Rscript](https://stat.ethz.ch/R-manual/R-devel/library/utils/html/Rscript.html)
+
+
+### Assertions
+
+When writing scripts for data cleaning or analysis, we often confirm informally
+that results are as expected. The expected result often ends up in a comment.
+
+```{r}
+2 + 2
+# should be 4
+```
+
+When your colleagues (or future self) run this code, they must step through it
+confirming each result. Of course, this is error-prone, inefficient, and
+avoidable. Using R's errors is a better solution. The `stopifnot` function
+produces an error if the logical expression we pass to it evaluates as false:
+
+```{r}
+stopifnot(2 + 2 == 4)
+```
+
+Try making the result `FALSE`.
+
+
+### Style
+
+Writing your code in a consistent and readable style is important to your
+collaborators and your future self. There is no official style guide for R, but
+two are often adopted:
+
+* [Style guide by Hadley Wickham](http://r-pkgs.had.co.nz/style.html)
+* [Google's R Style Guide](https://google.github.io/styleguide/Rguide.xml)
+
+For a discussion of style in R, see "
+[R Style. An Rchaeological Commentary](https://cran.r-project.org/web/packages/rockchalk/vignettes/Rstyle.pdf)
+."
+
+It is possible to write incomprehensible code while following the letter (but
+not the spirit) of these style guides. Here are a few well-known principles:
+
+*Don't repeat yourself (DRY).* If you're about to copy and paste some lines of
+code, write a function instead. The result will be easier to read, and if you
+decide to make changes later, you won't have to implement them in more than one
+place, reducing the opportunity for human error.
+
+*Explain why, not what.* It's safe to assume that future readers of your
+comments can understand R code. Good comments therefore don't explain in natural
+language what code is doing; the code communicates this formally. (When written
+well, it does so very clearly.) Instead, comments best explain the purpose of
+code, or why it was written at all. Consider two possible comments for the same
+code: `# In the raw data, the variable has implicit zeroes`, or `# Multiply by
+1000`.
+
+*Code never lies.* To the confusion of their readers, outdated comments do,
+particulary if they explain the "what" instead of the "why." So, it's doubly
+helpful to write code that conveys your intentions clearly: it's easier to
+maintain both the code and the comments. 
+
